@@ -1,0 +1,9 @@
+{
+  "name": "JARVIS AI Market System",
+  "short_name": "JARVIS AI",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#060b14",
+  "theme_color": "#00e5ff",
+  "description": "Personal AI Stock Market Analysis & Paper Trading Terminal"
+}
