@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="theme-color" content="#060b14" />
+  <link rel="manifest" href="/static/manifest.json" />
+  <link rel="stylesheet" href="/static/style.css" />
+  <title>JARVIS AI Market Terminal</title>
+</head>
+<body>
+
+<div id="loginModal">
+  <div class="card" style="width:100%; max-width:360px;">
+    <div class="brand" style="margin-bottom:8px;">JARVIS AI TERMINAL</div>
+    <p style="font-size:13px; color:var(--muted); margin-bottom:14px;">Enter your personal access password to unlock live Indian market analytics.</p>
+    <input type="password" id="loginPwd" placeholder="Password (default: jarvis2026)" style="width:100%; margin-bottom:12px;" />
+    <button class="primary" style="width:100%;" onclick="doLogin()">Unlock JARVIS</button>
+    <p id="loginErr" style="color:var(--red); font-size:12px; margin-top:8px;"></p>
+  </div>
+</div>
+
+<div class="topbar">
+  <div>
+    <div class="brand">J.A.R.V.I.S</div>
+    <div id="freshnessText" style="font-size:10px; color:var(--muted);">Syncing...</div>
+  </div>
+  <div style="display:flex; gap:8px; align-items:center;">
+    <span id="connBadge" class="badge badge-demo">DEMO MODE</span>
+    <a href="/auth/zerodha/login" style="text-decoration:none;"><button class="primary" style="padding:6px 10px; font-size:12px;">Kite Login</button></a>
+  </div>
+</div>
+
+<div class="container">
+  <div class="controls">
+    <select id="symbolSelect" onchange="refreshDashboard()">
+      <option value="NIFTY 50">NIFTY 50</option>
+      <option value="BANK NIFTY">BANK NIFTY</option>
+      <option value="FINNIFTY">FINNIFTY</option>
+      <option value="INDIA VIX">INDIA VIX</option>
+    </select>
+    <select id="tfSelect" onchange="refreshDashboard()">
+      <option value="5minute">5 Min</option>
+      <option value="15minute">15 Min</option>
+      <option value="30minute">30 Min</option>
+      <option value="60minute">1 Hour</option>
+      <option value="day">Daily</option>
+    </select>
+    <button onclick="refreshDashboard()">↻ Refresh</button>
+  </div>
+
+  <!-- TAB 1: OVERVIEW & AI SIGNAL -->
+  <div id="tab-overview" class="section active">
+    <div class="grid-2" id="indicesGrid"></div>
+
+    <div class="card" style="margin-top:12px;">
+      <div class="card-title">AI Market Prediction & Trade Setup</div>
+      <div id="aiSignalBox">Loading AI signal...</div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">Interactive Price Action & EMA Chart</div>
+      <canvas id="priceChart" width="680" height="220"></canvas>
+    </div>
+
+    <div class="card">
+      <div class="card-title">Technical Indicators & Pivots</div>
+      <div id="techGrid" class="grid-2"></div>
+    </div>
+  </div>
+
+  <!-- TAB 2: OPTIONS CHAIN -->
+  <div id="tab-options" class="section">
+    <div class="card">
+      <div class="card-title">Options Chain Summary & Greeks</div>
+      <div id="optionsSummary" class="grid-2" style="margin-bottom:10px;"></div>
+      <div style="overflow-x:auto;">
+        <table>
+          <thead>
+            <tr>
+              <th>CE OI (Chg)</th>
+              <th>CE IV/Δ</th>
+              <th>CE LTP</th>
+              <th>STRIKE</th>
+              <th>PE LTP</th>
+              <th>PE IV/Δ</th>
+              <th>PE OI (Chg)</th>
+            </tr>
+          </thead>
+          <tbody id="ocTableBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- TAB 3: JARVIS AI ASSISTANT -->
+  <div id="tab-assistant" class="section">
+    <div class="card">
+      <div class="card-title">JARVIS Bilingual Market Assistant (EN / தமிழ்)</div>
+      <div class="controls">
+        <select id="chatLang">
+          <option value="EN">English</option>
+          <option value="TA">தமிழ் (Tamil)</option>
+        </select>
+        <button onclick="startVoiceInput()">🎤 Voice</button>
+      </div>
+      <div class="chat-box" id="chatBox">
+        <div class="msg-ai"><strong>JARVIS:</strong> Ready. Ask me about NIFTY trend, BANK NIFTY, Options Chain, Support/Resistance, or trade risks in English or Tamil.</div>
+      </div>
+      <div style="display:flex; gap:8px;">
+        <input id="chatInput" placeholder="Ask JARVIS..." style="flex:1;" />
+        <button class="primary" onclick="sendChat()">Send</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">Market News & Macro Freshness</div>
+      <div id="newsBox"></div>
+    </div>
+  </div>
+
+  <!-- TAB 4: PAPER TRADING -->
+  <div id="tab-paper" class="section">
+    <div class="card">
+      <div class="card-title">Simulated Paper Trading & Risk Engine</div>
+      <div id="paperStats" class="grid-2" style="margin-bottom:12px;"></div>
+      <div id="quickTradeBtns" style="display:flex; gap:8px; margin-bottom:12px;"></div>
+      <div class="card-title">Open Simulated Positions</div>
+      <div id="openPositionsBox" style="margin-bottom:12px; font-size:13px;"></div>
+      <div class="card-title">Walk-Forward Backtest (Zero Look-Ahead)</div>
+      <div id="backtestBox" style="font-size:12px; color:var(--muted);"></div>
+    </div>
+  </div>
+
+  <!-- TAB 5: SETTINGS & ALERTS -->
+  <div id="tab-settings" class="section">
+    <div class="card">
+      <div class="card-title">iPhone Alert Preferences</div>
+      <div style="display:flex; flex-direction:column; gap:10px; font-size:14px;">
+        <label>Language:
+          <select id="prefLang">
+            <option value="BOTH">English + Tamil</option>
+            <option value="EN">English Only</option>
+            <option value="TA">Tamil Only</option>
+          </select>
+        </label>
+        <label><input type="checkbox" id="prefTg" checked /> Enable Telegram Alerts</label>
+        <label><input type="checkbox" id="prefEmail" /> Enable Email Alerts</label>
+        <label><input type="checkbox" id="pref5m" checked /> 5-Minute Intraday Alerts</label>
+        <button class="primary" onclick="savePrefs()">Save Alert Preferences</button>
+        <button onclick="testAlerts()">Send Test Alert to iPhone</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">Recent Signal History</div>
+      <div id="historyBox" style="font-size:12px;"></div>
+    </div>
+  </div>
+</div>
+
+<div class="tabbar">
+  <button class="tab-btn active" onclick="switchTab('overview', this)">📊 Market</button>
+  <button class="tab-btn" onclick="switchTab('options', this)">⛓ Options</button>
+  <button class="tab-btn" onclick="switchTab('assistant', this)">🤖 JARVIS</button>
+  <button class="tab-btn" onclick="switchTab('paper', this)">💼 Paper</button>
+  <button class="tab-btn" onclick="switchTab('settings', this)">⚙️ Alerts</button>
+</div>
+
+<script src="/static/app.js"></script>
+</body>
+</html>
