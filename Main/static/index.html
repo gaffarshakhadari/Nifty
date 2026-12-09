@@ -15,8 +15,8 @@
 <div id="loginModal">
   <div class="card" style="width:100%; max-width:360px;">
     <div class="brand" style="margin-bottom:8px;">JARVIS AI TERMINAL</div>
-    <p style="font-size:13px; color:var(--muted); margin-bottom:14px;">Enter your personal access password to unlock live Indian market analytics.</p>
-    <input type="password" id="loginPwd" placeholder="Password (default: jarvis2026)" style="width:100%; margin-bottom:12px;" />
+    <p style="font-size:13px; color:var(--muted); margin-bottom:14px;">Enter your private access password to unlock Indian market analytics.</p>
+    <input type="password" id="loginPwd" placeholder="Enter APP_PASSWORD" style="width:100%; margin-bottom:12px;" />
     <button class="primary" style="width:100%;" onclick="doLogin()">Unlock JARVIS</button>
     <p id="loginErr" style="color:var(--red); font-size:12px; margin-top:8px;"></p>
   </div>
@@ -28,12 +28,17 @@
     <div id="freshnessText" style="font-size:10px; color:var(--muted);">Syncing...</div>
   </div>
   <div style="display:flex; gap:8px; align-items:center;">
-    <span id="connBadge" class="badge badge-demo">DEMO MODE</span>
+    <span id="connBadge" class="badge badge-demo">CHECKING...</span>
     <a href="/auth/zerodha/login" style="text-decoration:none;"><button class="primary" style="padding:6px 10px; font-size:12px;">Kite Login</button></a>
   </div>
 </div>
 
 <div class="container">
+  <div id="unavailableBanner" class="card" style="display:none; border-color:var(--amber);">
+    <div class="card-title" style="color:var(--amber);">Live Market Data Unavailable</div>
+    <p id="unavailableMsg" style="font-size:13px; line-height:1.5;"></p>
+  </div>
+
   <div class="controls">
     <select id="symbolSelect" onchange="refreshDashboard()">
       <option value="NIFTY 50">NIFTY 50</option>
@@ -80,13 +85,13 @@
         <table>
           <thead>
             <tr>
-              <th>CE OI (Chg)</th>
+              <th>CE OI</th>
               <th>CE IV/Δ</th>
               <th>CE LTP</th>
               <th>STRIKE</th>
               <th>PE LTP</th>
               <th>PE IV/Δ</th>
-              <th>PE OI (Chg)</th>
+              <th>PE OI</th>
             </tr>
           </thead>
           <tbody id="ocTableBody"></tbody>
