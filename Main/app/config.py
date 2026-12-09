@@ -6,7 +6,7 @@ from pydantic_settings import BaseSettings
 class Settings(BaseSettings):
     APP_NAME: str = "JARVIS AI Market System"
     APP_SECRET_KEY: str = os.getenv("APP_SECRET_KEY", "")
-    APP_PASSWORD: str = os.getenv("APP_PASSWORD", "")
+    APP_PASSWORD: str = os.getenv("APP_PASSWORD", "Gaffia@67")
     DEMO_MODE: bool = os.getenv("DEMO_MODE", "true").lower() in ("1", "true", "yes")
 
     DATABASE_URL: str = os.getenv("DATABASE_URL", "")
