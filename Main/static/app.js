@@ -9,9 +9,11 @@ async function doLogin() {
   });
   if (res.ok) {
     document.getElementById("loginModal").style.display = "none";
+    document.getElementById("loginErr").innerText = "";
     refreshDashboard();
   } else {
-    document.getElementById("loginErr").innerText = "Incorrect password.";
+    const err = await res.json().catch(() => ({ detail: "Login failed." }));
+    document.getElementById("loginErr").innerText = err.detail || "Incorrect password.";
   }
 }
 
@@ -47,6 +49,19 @@ function renderAll(d) {
   }
   document.getElementById("freshnessText").innerText = `${d.overview.source} • ${d.overview.timestamp}`;
 
+  const banner = document.getElementById("unavailableBanner");
+  if (!d.data_available) {
+    banner.style.display = "block";
+    document.getElementById("unavailableMsg").innerText =
+      d.unavailable_reason + " Tap 'Kite Login' at the top right to authenticate your daily Zerodha session.";
+    document.getElementById("indicesGrid").innerHTML = "";
+    document.getElementById("aiSignalBox").innerText = "Waiting for live Zerodha market feed...";
+    document.getElementById("techGrid").innerHTML = "";
+    return;
+  } else {
+    banner.style.display = "none";
+  }
+
   // Indices
   const idxGrid = document.getElementById("indicesGrid");
   idxGrid.innerHTML = Object.values(d.overview.indices).map(idx => {
@@ -77,6 +92,7 @@ function renderAll(d) {
       ${sig.reasons.map(r => `<li>${r}</li>`).join("")}
     </ul>
     <p style="font-size:11px; color:var(--amber); margin-top:6px;">${sig.invalidation}</p>
+    <p style="font-size:10px; color:var(--muted); margin-top:4px;">${sig.disclaimer}</p>
   `;
 
   drawCandles(d.technical.candles);
@@ -95,7 +111,7 @@ function renderAll(d) {
   const oc = d.options;
   document.getElementById("optionsSummary").innerHTML = `
     <div class="metric-box"><div class="metric-label">PCR / Bias</div><div class="metric-val">${oc.pcr}</div><div style="font-size:11px; color:var(--muted);">${oc.options_bias}</div></div>
-    <div class="metric-box"><div class="metric-label">Max Pain / ATM IV</div><div class="metric-val">${oc.max_pain} / ${oc.atm_iv}%</div><div style="font-size:11px; color:var(--muted);">Exp: ${oc.expiry}</div></div>
+    <div class="metric-box"><div class="metric-label">Max Pain / ATM IV</div><div class="metric-val">${oc.max_pain} / ${oc.atm_iv}%</div><div style="font-size:11px; color:var(--muted);">Exp: ${oc.expiry} (${oc.source})</div></div>
     <div class="metric-box"><div class="metric-label">OI Support (PE)</div><div class="metric-val up">${oc.oi_support}</div></div>
     <div class="metric-box"><div class="metric-label">OI Resistance (CE)</div><div class="metric-val down">${oc.oi_resistance}</div></div>
   `;
@@ -186,7 +202,6 @@ function drawCandles(candles) {
     ctx.fillRect(x - stepX * 0.3, Math.min(yOpen, yClose), stepX * 0.6, Math.max(Math.abs(yClose - yOpen), 2));
   });
 
-  // EMA 20 overlay
   ctx.strokeStyle = "#00e5ff";
   ctx.lineWidth = 1.5;
   ctx.beginPath();
@@ -239,7 +254,7 @@ function startVoiceInput() {
 }
 
 async function placePaperOrder(side) {
-  if (!LAST_DATA) return;
+  if (!LAST_DATA || !LAST_DATA.data_available) return;
   const sig = LAST_DATA.ai_signal;
   const qty = LAST_DATA.position_sizing.recommended_qty;
   await fetch("/api/paper/order", {
