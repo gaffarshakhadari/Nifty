@@ -1,9 +1,10 @@
+import hmac
 import logging
 from contextlib import asynccontextmanager
 from datetime import datetime
 import pytz
 from fastapi import FastAPI, Depends, Request, Response, HTTPException
-from fastapi.responses import HTMLResponse, RedirectResponse, JSONResponse
+from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -11,9 +12,13 @@ from app.config import get_settings
 from app.database import init_db, SessionLocal, SignalRecord, NotificationPreference
 from app.authentication import (
     create_session_token, require_auth, get_kite_login_url,
-    exchange_request_token, get_kite_status
+    exchange_request_token, get_kite_status,
+    check_login_rate_limit, record_failed_login, clear_failed_logins
 )
-from app.market_data import fetch_market_overview, fetch_historical_candles, fetch_raw_option_chain, INDEX_CONFIG
+from app.market_data import (
+    fetch_market_overview, fetch_historical_candles, fetch_raw_option_chain,
+    INDEX_CONFIG, LiveMarketDataUnavailable
+)
 from app.technical_analysis import analyze_technicals
 from app.options_analysis import analyze_options_chain
 from app.news_sentiment import fetch_market_news_and_macro
@@ -32,9 +37,11 @@ IST = pytz.timezone(settings.TIMEZONE)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    settings.get_effective_secret_key()
     init_db()
     start_scheduler()
-    await run_analysis_cycle(force_report_type="STARTUP_INIT")
+    if settings.DEMO_MODE:
+        await run_analysis_cycle(force_report_type="STARTUP_INIT")
     yield
 
 
@@ -82,20 +89,39 @@ async def health_check():
     return {
         "status": "healthy",
         "app": settings.APP_NAME,
+        "demo_mode": settings.DEMO_MODE,
         "time_ist": datetime.now(IST).strftime("%Y-%m-%d %H:%M:%S IST"),
         "kite": get_kite_status(),
     }
 
 
 @app.post("/api/login")
-async def app_login(payload: LoginRequest, response: Response):
-    if payload.password != settings.APP_PASSWORD:
+async def app_login(payload: LoginRequest, request: Request, response: Response):
+    client_ip = request.client.host if request.client else "unknown"
+    check_login_rate_limit(client_ip)
+
+    if not settings.validate_password_configured():
+        raise HTTPException(
+            status_code=503,
+            detail="APP_PASSWORD is not configured securely (minimum 8 characters required in Railway Variables)."
+        )
+
+    if not hmac.compare_digest(payload.password.encode("utf-8"), settings.APP_PASSWORD.encode("utf-8")):
+        record_failed_login(client_ip)
         raise HTTPException(status_code=401, detail="Invalid JARVIS password.")
+
+    clear_failed_logins(client_ip)
     token = create_session_token("owner")
+    is_https = request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https"
     response.set_cookie(
-        key="jarvis_session", value=token, httponly=True, samesite="lax", max_age=86400 * 7
+        key="jarvis_session",
+        value=token,
+        httponly=True,
+        secure=is_https,
+        samesite="lax",
+        max_age=86400 * 7,
     )
-    return {"status": "ok", "token": token}
+    return {"status": "ok"}
 
 
 @app.get("/auth/zerodha/login")
@@ -109,12 +135,18 @@ async def zerodha_login_redirect():
 @app.get("/auth/zerodha/callback")
 async def zerodha_callback(request_token: str = "", status: str = ""):
     if status != "success" or not request_token:
-        return HTMLResponse("<h3>Zerodha authentication cancelled or failed. <a href='/'>Return to JARVIS</a></h3>", status_code=400)
+        return HTMLResponse(
+            "<h3>Zerodha authentication cancelled or failed. <a href='/'>Return to JARVIS</a></h3>",
+            status_code=400,
+        )
     try:
         exchange_request_token(request_token)
         return RedirectResponse(url="/?kite=connected")
     except Exception as exc:
-        return HTMLResponse(f"<h3>Authentication Error: {exc}</h3><a href='/'>Return to JARVIS</a>", status_code=500)
+        return HTMLResponse(
+            f"<h3>Authentication Error: {exc}</h3><a href='/'>Return to JARVIS</a>",
+            status_code=500,
+        )
 
 
 @app.get("/api/dashboard", dependencies=[Depends(require_auth)])
@@ -124,21 +156,36 @@ async def get_full_dashboard(symbol: str = "NIFTY 50", timeframe: str = "5minute
     if timeframe not in ("5minute", "15minute", "30minute", "60minute", "day"):
         timeframe = "5minute"
 
-    overview = fetch_market_overview()
-    df, hist_source = fetch_historical_candles(symbol, timeframe, days=5)
-    tech = analyze_technicals(df, symbol, timeframe)
-    raw_oc = fetch_raw_option_chain(symbol if symbol != "INDIA VIX" else "NIFTY 50")
-    options = analyze_options_chain(raw_oc)
+    kite_status = get_kite_status()
     news = fetch_market_news_and_macro()
 
-    vix_ltp = overview["indices"].get("INDIA VIX", {}).get("ltp", 14.0)
-    signal = generate_market_signal(tech, options, news, vix_ltp=vix_ltp)
+    try:
+        overview = fetch_market_overview()
+        df, _ = fetch_historical_candles(symbol, timeframe, days=5)
+        tech = analyze_technicals(df, symbol, timeframe)
+        raw_oc = fetch_raw_option_chain(symbol if symbol != "INDIA VIX" else "NIFTY 50")
+        options = analyze_options_chain(raw_oc)
 
-    latest_prices = {k: v["ltp"] for k, v in overview["indices"].items()}
-    portfolio = get_paper_portfolio_summary(latest_prices)
-    lot_size = INDEX_CONFIG.get(symbol, {}).get("lot", 1)
-    sizing = calculate_position_size(portfolio["current_capital"], signal["entry_price"], signal["stop_loss"], lot_size)
-    backtest = run_walk_forward_backtest(df)
+        vix_ltp = overview["indices"].get("INDIA VIX", {}).get("ltp", 14.0)
+        signal = generate_market_signal(tech, options, news, vix_ltp=vix_ltp)
+
+        latest_prices = {k: v["ltp"] for k, v in overview["indices"].items()}
+        portfolio = get_paper_portfolio_summary(latest_prices)
+        lot_size = INDEX_CONFIG.get(symbol, {}).get("lot", 1)
+        sizing = calculate_position_size(portfolio["current_capital"], signal["entry_price"], signal["stop_loss"], lot_size)
+        backtest = run_walk_forward_backtest(df)
+        data_available = True
+        unavailable_reason = ""
+    except LiveMarketDataUnavailable as exc:
+        data_available = False
+        unavailable_reason = str(exc)
+        overview = {"timestamp": datetime.now(IST).strftime("%Y-%m-%d %H:%M:%S IST"), "source": "UNAVAILABLE", "indices": {}, "constituents": []}
+        tech = None
+        options = None
+        signal = None
+        portfolio = get_paper_portfolio_summary({})
+        sizing = None
+        backtest = None
 
     db = SessionLocal()
     try:
@@ -169,7 +216,9 @@ async def get_full_dashboard(symbol: str = "NIFTY 50", timeframe: str = "5minute
         db.close()
 
     return {
-        "kite_status": get_kite_status(),
+        "data_available": data_available,
+        "unavailable_reason": unavailable_reason,
+        "kite_status": kite_status,
         "overview": overview,
         "technical": tech,
         "options": options,
@@ -185,19 +234,22 @@ async def get_full_dashboard(symbol: str = "NIFTY 50", timeframe: str = "5minute
 
 @app.post("/api/assistant/ask", dependencies=[Depends(require_auth)])
 async def ask_assistant(payload: AskRequest):
-    overview = fetch_market_overview()
-    news = fetch_market_news_and_macro()
-    vix = overview["indices"].get("INDIA VIX", {}).get("ltp", 14.0)
+    try:
+        overview = fetch_market_overview()
+        news = fetch_market_news_and_macro()
+        vix = overview["indices"].get("INDIA VIX", {}).get("ltp", 14.0)
 
-    n_df, _ = fetch_historical_candles("NIFTY 50", "5minute", days=5)
-    n_tech = analyze_technicals(n_df, "NIFTY 50", "5minute")
-    n_oc = analyze_options_chain(fetch_raw_option_chain("NIFTY 50"))
-    n_sig = generate_market_signal(n_tech, n_oc, news, vix)
+        n_df, _ = fetch_historical_candles("NIFTY 50", "5minute", days=5)
+        n_tech = analyze_technicals(n_df, "NIFTY 50", "5minute")
+        n_oc = analyze_options_chain(fetch_raw_option_chain("NIFTY 50"))
+        n_sig = generate_market_signal(n_tech, n_oc, news, vix)
 
-    b_df, _ = fetch_historical_candles("BANK NIFTY", "5minute", days=5)
-    b_tech = analyze_technicals(b_df, "BANK NIFTY", "5minute")
-    b_oc = analyze_options_chain(fetch_raw_option_chain("BANK NIFTY"))
-    b_sig = generate_market_signal(b_tech, b_oc, news, vix)
+        b_df, _ = fetch_historical_candles("BANK NIFTY", "5minute", days=5)
+        b_tech = analyze_technicals(b_df, "BANK NIFTY", "5minute")
+        b_oc = analyze_options_chain(fetch_raw_option_chain("BANK NIFTY"))
+        b_sig = generate_market_signal(b_tech, b_oc, news, vix)
+    except LiveMarketDataUnavailable as exc:
+        return {"reply": f"Live market data is currently unavailable ({exc}). Please tap 'Kite Login' first."}
 
     reply = await answer_jarvis_question(
         payload.question,
