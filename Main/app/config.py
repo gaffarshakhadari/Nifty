@@ -13,7 +13,7 @@ class Settings(BaseSettings):
 
     KITE_API_KEY: str = os.getenv("o9p9d3bsiz4kvk4a", "").strip()
     KITE_API_SECRET: str = os.getenv("3n9gb61pwmn25x7urop8gk5ppyh2u1fs", "").strip()
-    KITE_REDIRECT_URL: str = os.getenv("KITE_REDIRECT_URL", "").strip()
+    KITE_REDIRECT_URL: str = os.getenv("[https://nifty-production-42eda0d7.up.railway.app/auth/zerodha/callback](https://nifty-production-42eda0d7.up.railway.app/auth/zerodha/callback)", "").strip()
 
     TELEGRAM_BOT_TOKEN: str = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
     TELEGRAM_CHAT_ID: str = os.getenv("TELEGRAM_CHAT_ID", "").strip()
