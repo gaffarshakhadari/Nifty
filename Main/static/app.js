@@ -302,4 +302,4 @@ async function testAlerts() {
 }
 
 window.addEventListener("load", refreshDashboard);
-setInterval(refreshDashboard, 60000);
+setInterval(refreshDashboard, 2000);
