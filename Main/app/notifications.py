@@ -39,15 +39,47 @@ def format_alert_message(signal: dict, alert_type: str, lang: str = "BOTH") -> s
 
 
 async def send_telegram_message(text: str) -> bool:
-    if not settings.TELEGRAM_BOT_TOKEN or not settings.TELEGRAM_CHAT_ID:
+    token = settings.TELEGRAM_BOT_TOKEN.strip()
+    chat_id = settings.TELEGRAM_CHAT_ID.strip()
+
+    if not token:
+        logger.warning("Telegram BOT TOKEN missing")
         return False
-    url = f"https://api.telegram.org/bot{settings.TELEGRAM_BOT_TOKEN}/sendMessage"
+
+    if not chat_id:
+        logger.warning("Telegram CHAT ID missing")
+        return False
+
+    url = f"https://api.telegram.org/bot{token}/sendMessage"
+
     try:
-        async with httpx.AsyncClient(timeout=10.0) as client:
-            r = await client.post(url, json={"chat_id": settings.TELEGRAM_CHAT_ID, "text": text})
-            return r.status_code == 200
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            r = await client.post(
+                url,
+                json={
+                    "chat_id": chat_id,
+                    "text": text
+                }
+            )
+
+            data = r.json()
+
+            if r.status_code == 200 and data.get("ok"):
+                logger.info("Telegram message sent successfully")
+                return True
+
+            logger.warning(
+                "Telegram API failed: HTTP %s, error code %s",
+                r.status_code,
+                data.get("error_code")
+            )
+            return False
+
     except Exception as exc:
-        logger.warning(f"Telegram send error: {exc}")
+        logger.warning(
+            "Telegram send error: %s",
+            type(exc).__name__
+        )
         return False
 
 
